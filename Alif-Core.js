@@ -1,38 +1,44 @@
 // =================================================================
-// Alif Ultimate Player - Core Engine V1.0 (Production Ready)
+// Alif Ultimate Player - Core Engine V1.2 (Top-Attached, Auto-Ratio, Resizable)
 // =================================================================
 
 window.AlifPlayer = (function() {
     'use strict';
 
-    // 1. إعدادات المتغيرات العامة والحالة
     let state = {
-        videoElement: null,
         container: null,
+        videoElement: null,
         uiWrapper: null,
         isUiVisible: true,
         uiTimeout: null,
         qualities: [],
         currentQualityIndex: 0,
         isLive: false,
-        themeColor: '#0A84FF', // أزرق البرمجيات الاحترافي
-        callbacks: {} // لاستدعاء وظائف السكريبت الفرعي (مثل الانتقال للتالي)
+        themeColor: '#0A84FF',
+        callbacks: {}
     };
 
-    // 2. بناء الهيكل الرسومي (HTML & CSS)
     function injectUI() {
         if (document.getElementById('alif-ultimate-container')) return;
 
-        // --- نظام الـ CSS ---
         const style = document.createElement('style');
         style.innerHTML = `
             #alif-ultimate-container {
                 position: fixed !important; top: 0 !important; left: 0 !important;
-                width: 100vw !important; height: 100vh !important; background: #000 !important;
-                z-index: 2147483647 !important; display: flex; flex-direction: column;
+                width: 100vw !important; height: 56.25vw !important; /* Default 16:9 */
+                max-width: 100vw !important; max-height: 100vh !important;
+                background: #000 !important; display: flex; flex-direction: column;
                 font-family: system-ui, sans-serif !important; direction: ltr !important;
                 overflow: hidden !important; user-select: none !important;
+                box-shadow: 0 5px 25px rgba(0,0,0,0.8) !important;
+                z-index: 2147483647 !important; transform: none !important;
             }
+
+            #alif-ultimate-container:fullscreen, #alif-ultimate-container:-webkit-full-screen {
+                width: 100vw !important; height: 100vh !important;
+                max-width: none !important; max-height: none !important;
+            }
+
             #alif-video {
                 position: absolute !important; top: 0 !important; left: 0 !important;
                 width: 100% !important; height: 100% !important; object-fit: contain !important;
@@ -41,6 +47,15 @@ window.AlifPlayer = (function() {
                 position: absolute !important; top: 0 !important; left: 0 !important;
                 width: 100% !important; height: 100% !important; z-index: 10 !important;
             }
+            
+            /* مقبض تغيير الحجم (Resize Handle) */
+            #alif-resize-handle {
+                position: absolute !important; bottom: 0 !important; right: 0 !important;
+                width: 25px !important; height: 25px !important; z-index: 50 !important;
+                background: linear-gradient(135deg, transparent 50%, rgba(255,255,255,0.6) 50%) !important;
+                cursor: se-resize !important;
+            }
+
             #alif-ui-wrapper {
                 position: absolute !important; top: 0 !important; left: 0 !important;
                 width: 100% !important; height: 100% !important; z-index: 20 !important;
@@ -50,7 +65,6 @@ window.AlifPlayer = (function() {
             #alif-ui-wrapper.hidden { opacity: 0 !important; pointer-events: none !important; }
             #alif-ui-wrapper:not(.hidden) * { pointer-events: auto !important; }
             
-            /* الإشعار الفوري (Toast) */
             #alif-toast {
                 position: absolute !important; top: 20px !important; left: 50% !important;
                 transform: translateX(-50%) !important; background: rgba(0,0,0,0.8) !important;
@@ -60,7 +74,6 @@ window.AlifPlayer = (function() {
                 border: 1px solid ${state.themeColor} !important; pointer-events: none;
             }
 
-            /* الشريط العلوي */
             .alif-top-bar {
                 display: flex; justify-content: flex-end; padding: 15px;
                 background: linear-gradient(to bottom, rgba(0,0,0,0.9), transparent);
@@ -72,7 +85,6 @@ window.AlifPlayer = (function() {
             }
             .alif-btn-close:hover { background: #ff3b30; transform: scale(1.1); }
 
-            /* الشريط السفلي */
             .alif-bottom-bar {
                 background: linear-gradient(to top, rgba(0,0,0,0.95), transparent);
                 padding: 20px 15px 15px 15px; display: flex; flex-direction: column; gap: 10px;
@@ -83,12 +95,12 @@ window.AlifPlayer = (function() {
             }
             #alif-progress-current {
                 height: 100%; width: 0%; background: ${state.themeColor}; border-radius: 3px;
+                pointer-events: none;
             }
             .alif-controls-row { display: flex; align-items: center; gap: 15px; color: #fff; }
             .alif-btn { background: none; border: none; color: #fff; font-size: 20px; cursor: pointer; transition: 0.2s; display: flex; align-items: center; justify-content: center; }
             .alif-btn:hover { color: ${state.themeColor}; transform: scale(1.1); }
             
-            /* أزرار الجودة */
             .alif-quality-group {
                 display: flex; background: rgba(255,255,255,0.1); border-radius: 20px;
                 overflow: hidden; border: 1px solid rgba(255,255,255,0.2);
@@ -99,7 +111,6 @@ window.AlifPlayer = (function() {
             }
             .alif-q-btn:hover, .alif-q-btn.active { background: ${state.themeColor}; color: #fff; }
             
-            /* منزلق الصوت الذكي */
             .alif-volume-group { display: flex; align-items: center; gap: 5px; }
             #alif-vol-slider {
                 width: 0px; height: 4px; opacity: 0; transition: width 0.3s, opacity 0.3s;
@@ -116,11 +127,11 @@ window.AlifPlayer = (function() {
         `;
         document.head.appendChild(style);
 
-        // --- الهيكل (HTML) ---
         const html = `
-            <div id="alif-ultimate-container">
+            <div id="alif-ultimate-container" style="display:none;">
                 <video id="alif-video" playsinline></video>
                 <div id="alif-touch-zone"></div>
+                <div id="alif-resize-handle"></div>
                 <div id="alif-toast"></div>
                 <div id="alif-ui-wrapper">
                     <div class="alif-top-bar">
@@ -155,15 +166,50 @@ window.AlifPlayer = (function() {
         `;
         document.body.insertAdjacentHTML('beforeend', html);
 
-        // تخزين العناصر في المتغيرات
         state.container = document.getElementById('alif-ultimate-container');
         state.videoElement = document.getElementById('alif-video');
         state.uiWrapper = document.getElementById('alif-ui-wrapper');
         
         bindEvents();
+        initResizeHandle();
     }
 
-    // 3. محرك اللمس والإيماءات (Gesture Engine)
+    function initResizeHandle() {
+        const handle = document.getElementById('alif-resize-handle');
+        let isResizing = false;
+        let startX, startY, startW, startH;
+
+        function startDrag(clientX, clientY) {
+            isResizing = true;
+            startX = clientX;
+            startY = clientY;
+            startW = state.container.offsetWidth;
+            startH = state.container.offsetHeight;
+        }
+
+        function doDrag(clientX, clientY) {
+            if (!isResizing) return;
+            const newW = startW + (clientX - startX);
+            const newH = startH + (clientY - startY);
+            state.container.style.width = newW + 'px';
+            state.container.style.height = newH + 'px';
+        }
+
+        function stopDrag() {
+            isResizing = false;
+        }
+
+        handle.addEventListener('mousedown', (e) => { e.stopPropagation(); startDrag(e.clientX, e.clientY); });
+        window.addEventListener('mousemove', (e) => { if(isResizing) doDrag(e.clientX, e.clientY); });
+        window.addEventListener('mouseup', stopDrag);
+
+        handle.addEventListener('touchstart', (e) => { e.stopPropagation(); startDrag(e.touches[0].clientX, e.touches[0].clientY); }, {passive: false});
+        window.addEventListener('touchmove', (e) => { 
+            if(isResizing) { e.preventDefault(); doDrag(e.touches[0].clientX, e.touches[0].clientY); } 
+        }, {passive: false});
+        window.addEventListener('touchend', stopDrag);
+    }
+
     function initTouchGestures() {
         const touchZone = document.getElementById('alif-touch-zone');
         let clickCount = 0;
@@ -172,30 +218,25 @@ window.AlifPlayer = (function() {
         touchZone.addEventListener('click', (e) => {
             clickCount++;
             if (clickCount === 1) {
-                // انتظار 300ms للتأكد من عدم وجود نقرة ثانية
                 clickTimer = setTimeout(() => {
                     clickCount = 0;
-                    toggleUI(); // تنفيذ النقرة الواحدة: إظهار/إخفاء بـ 500ms
+                    toggleUI();
                 }, 300);
             } else if (clickCount === 2) {
                 clearTimeout(clickTimer);
                 clickCount = 0;
 
-                // شرط: تعمل النقرة المزدوجة فقط إذا كانت الأزرار مخفية
                 if (!state.isUiVisible) {
                     const rect = touchZone.getBoundingClientRect();
                     const x = e.clientX - rect.left;
 
                     if (x < rect.width / 3) {
-                        // المنطقة اليسرى: إرجاع
                         state.videoElement.currentTime = Math.max(0, state.videoElement.currentTime - 10);
                         showToast("⏪ -10 ثوانٍ");
                     } else if (x > (rect.width * 2) / 3) {
-                        // المنطقة اليمنى: تقديم
                         state.videoElement.currentTime = Math.min(state.videoElement.duration, state.videoElement.currentTime + 10);
                         showToast("⏩ +10 ثوانٍ");
                     } else {
-                        // المنطقة الوسطى: تشغيل/إيقاف
                         if (state.videoElement.paused) {
                             state.videoElement.play();
                             showToast("▶ تم التشغيل");
@@ -209,18 +250,16 @@ window.AlifPlayer = (function() {
         });
     }
 
-    // 4. نظام التحكم المركزي والأحداث
     function bindEvents() {
         const v = state.videoElement;
         
-        // --- التحكم بالواجهة ---
         function resetUiTimeout() {
             clearTimeout(state.uiTimeout);
             if (state.isUiVisible) {
                 state.uiTimeout = setTimeout(() => {
                     state.uiWrapper.classList.add('hidden');
                     state.isUiVisible = false;
-                }, 4000); // إخفاء بعد 4 ثوانٍ من عدم النشاط
+                }, 4000);
             }
         }
         window.toggleUI = function() {
@@ -234,7 +273,14 @@ window.AlifPlayer = (function() {
             }
         };
 
-        // --- الميديا (تقدم الوقت) ---
+        v.addEventListener('loadedmetadata', () => {
+            if (v.videoWidth && v.videoHeight) {
+                const ratio = v.videoWidth / v.videoHeight;
+                const currentW = state.container.offsetWidth;
+                state.container.style.height = (currentW / ratio) + 'px';
+            }
+        });
+
         const progressCurrent = document.getElementById('alif-progress-current');
         const timeDisplay = document.getElementById('alif-time');
         
@@ -251,17 +297,14 @@ window.AlifPlayer = (function() {
             v.currentTime = ((e.clientX - rect.left) / rect.width) * v.duration;
         });
 
-        // --- التشغيل والإيقاف ---
         const playBtn = document.getElementById('alif-play-btn');
         playBtn.addEventListener('click', () => { v.paused ? v.play() : v.pause(); resetUiTimeout(); });
         v.addEventListener('play', () => playBtn.innerText = '⏸');
         v.addEventListener('pause', () => playBtn.innerText = '▶');
 
-        // --- نظام الصوت الذكي ---
         const muteBtn = document.getElementById('alif-mute-btn');
         const volSlider = document.getElementById('alif-vol-slider');
         
-        // استرجاع الصوت المحفوظ للعميل
         let savedVol = localStorage.getItem('alif_volume');
         if (savedVol !== null) {
             v.volume = parseFloat(savedVol);
@@ -272,10 +315,8 @@ window.AlifPlayer = (function() {
         muteBtn.addEventListener('click', () => {
             resetUiTimeout();
             if (!volSlider.classList.contains('visible')) {
-                // الحالة 1 & 4: فتح المنزلق دون كتم
                 volSlider.classList.add('visible');
             } else {
-                // الحالة 2: المنزلق مفتوح، قم بالكتم أو الاسترجاع
                 if (v.volume > 0) {
                     v.dataset.lastVol = v.volume;
                     v.volume = 0; volSlider.value = 0; muteBtn.innerText = '🔇';
@@ -289,23 +330,20 @@ window.AlifPlayer = (function() {
         volSlider.addEventListener('input', () => {
             resetUiTimeout();
             v.volume = volSlider.value;
-            // الحالة 3: النزول للصفر يكتم تلقائياً
             muteBtn.innerText = v.volume == 0 ? '🔇' : '🔊';
             localStorage.setItem('alif_volume', v.volume);
         });
 
-        // --- أزرار الجودة الثلاثية ---
         document.getElementById('alif-q-minus').addEventListener('click', () => setQuality('min'));
         document.getElementById('alif-q-auto').addEventListener('click', () => setQuality('auto'));
         document.getElementById('alif-q-plus').addEventListener('click', () => setQuality('max'));
 
-        // --- الفول سكرين والتدوير ---
         document.getElementById('alif-fullscreen-btn').addEventListener('click', () => {
             resetUiTimeout();
             if (!document.fullscreenElement) {
                 state.container.requestFullscreen().then(() => {
                     if (screen.orientation && screen.orientation.lock) {
-                        screen.orientation.lock('landscape').catch(()=>{}); // تدوير الهواتف
+                        screen.orientation.lock('landscape').catch(()=>{});
                     }
                 }).catch(()=>{});
             } else {
@@ -315,7 +353,6 @@ window.AlifPlayer = (function() {
             }
         });
 
-        // --- الأزرار الإضافية ---
         document.getElementById('alif-close-btn').addEventListener('click', () => {
             v.pause(); v.removeAttribute('src'); v.load();
             state.container.style.display = 'none';
@@ -332,14 +369,12 @@ window.AlifPlayer = (function() {
         });
 
         document.getElementById('alif-fav-btn').addEventListener('click', () => {
-            // حفظ بالمفضلة المحلية
             showToast("⭐ تمت الإضافة للمفضلة");
         });
 
         initTouchGestures();
     }
 
-    // 5. محرك الجودة الذكي
     function setQuality(mode) {
         document.querySelectorAll('.alif-q-btn').forEach(b => b.classList.remove('active'));
         const v = state.videoElement;
@@ -349,7 +384,6 @@ window.AlifPlayer = (function() {
         if (mode === 'auto') {
             document.getElementById('alif-q-auto').classList.add('active');
             showToast("⚙️ تم تفعيل وضعية الأوتو الذكية");
-            // إذا كان HLS (بث حي)، نترك المتصفح يقرر. إذا MP4، نختار الجودة الوسطى.
             if (state.qualities.length > 0) {
                 let midIndex = Math.floor(state.qualities.length / 2);
                 v.src = state.qualities[midIndex].url;
@@ -357,7 +391,7 @@ window.AlifPlayer = (function() {
         } else if (mode === 'min') {
             document.getElementById('alif-q-minus').classList.add('active');
             if (state.qualities.length > 0) {
-                v.src = state.qualities[0].url; // الجودة الصفرية (الأدنى)
+                v.src = state.qualities[0].url;
                 showToast(`أنت في أدنى جودة وقيمتها: ${state.qualities[0].height}p`);
             }
         } else if (mode === 'max') {
@@ -369,12 +403,10 @@ window.AlifPlayer = (function() {
             }
         }
 
-        // استئناف من نفس الثانية لمنع الانقطاع
         v.currentTime = currentT;
         if (!wasPaused) v.play();
     }
 
-    // أدوات مساعدة
     let toastTimeout;
     function showToast(msg) {
         const toast = document.getElementById('alif-toast');
@@ -390,16 +422,7 @@ window.AlifPlayer = (function() {
         return (m < 10 ? "0" + m : m) + ":" + (s < 10 ? "0" + s : s);
     }
 
-    // ==========================================
-    // واجهة الاستدعاء (API) للسكريبتات الفرعية
-    // ==========================================
     return {
-        /**
-         * @param {Object} config - الإعدادات الممررة من السكريبت الفرعي
-         * config.qualities: [{height: 360, url: '...'}, {height: 720, url: '...'}]
-         * config.isLive: boolean (لإظهار زر التحديث)
-         * config.onNext: function (للانتقال للكارد التالي)
-         */
         launch: function(config) {
             injectUI();
             
@@ -408,13 +431,10 @@ window.AlifPlayer = (function() {
             state.isLive = config.isLive || false;
             state.callbacks.onNext = config.onNext || null;
 
-            // إظهار زر الإنعاش إذا كان بث مباشر فقط
             document.getElementById('alif-refresh-btn').style.display = state.isLive ? 'flex' : 'none';
 
-            // تشغيل أدنى جودة افتراضياً لتوفير الإنترنت
             setQuality('min');
             
-            // إخفاء الأزرار تلقائياً عند البدء بعد 4 ثوان
             toggleUI(); toggleUI(); 
         }
     };
